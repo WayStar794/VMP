@@ -210,7 +210,7 @@ impl eframe::App for LauncherApp {
                             ui.add(egui::TextEdit::singleline(&mut self.server_password).password(true));
                         });
                         ui.horizontal(|ui| {
-                            if ui.button("Refresh Live Servers").clicked() {
+                            if ui.button("Scan Servers").clicked() {
                                 self.server_entries = discover_live_servers(self.current_mod_version.trim());
                                 self.log(format!("Loaded {} servers", self.server_entries.len()));
                             }
@@ -234,10 +234,7 @@ impl eframe::App for LauncherApp {
                             .enumerate()
                             .filter(|(_, s)| {
                                 if self.show_only_compatible_servers {
-                                    let version_ok = s.version.as_deref()
-                                        .map(|v| v.eq_ignore_ascii_case(self.current_mod_version.trim()))
-                                        .unwrap_or(false);
-                                    if !version_ok {
+                                    if !s.compatible {
                                         return false;
                                     }
                                 }
@@ -251,6 +248,12 @@ impl eframe::App for LauncherApp {
                             .collect();
 
                         egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
+                            if filtered_servers.is_empty() {
+                                ui.colored_label(
+                                    egui::Color32::from_rgb(230, 200, 130),
+                                    "No servers found for current filter. Try unchecking current-version filter.",
+                                );
+                            }
                             for (idx, server) in &filtered_servers {
                                 let selected = self.selected_server_index == Some(*idx);
                                 let version = server.version.clone().unwrap_or_else(|| "unknown".to_string());
@@ -323,12 +326,83 @@ impl eframe::App for LauncherApp {
                     .fill(egui::Color32::from_rgb(25, 36, 52))
                     .inner_margin(8.0)
                     .show(right, |ui| {
-                        ui.colored_label(egui::Color32::from_rgb(120, 200, 255), "Status Log");
-                        egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
-                            for entry in &self.logs {
-                                ui.label(entry);
+                        ui.colored_label(egui::Color32::from_rgb(120, 200, 255), "Mod Compatibility");
+                        if self.connected_server.is_none() {
+                            ui.colored_label(
+                                egui::Color32::from_rgb(230, 200, 130),
+                                "Connect to a server to display good mods.",
+                            );
+                        } else {
+                            let mismatch_count = self
+                                .mod_entries
+                                .iter()
+                                .filter(|m| m.status != ModStatus::Ok)
+                                .count();
+                            if mismatch_count > 0 {
+                                let warning = format!("WARNING: {mismatch_count} mismatch(es) detected");
+                                let button = egui::Button::new(warning)
+                                    .fill(egui::Color32::from_rgb(245, 212, 66));
+                                if ui.add(button).clicked() {
+                                    if let Some(idx) = self.first_warning_index() {
+                                        self.selected_mod_index = Some(idx);
+                                    }
+                                }
                             }
-                        });
+
+                            let good_indices: Vec<usize> = self
+                                .mod_entries
+                                .iter()
+                                .enumerate()
+                                .filter_map(|(i, m)| if m.status == ModStatus::Ok { Some(i) } else { None })
+                                .collect();
+                            egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
+                                for idx in good_indices {
+                                    let row = &self.mod_entries[idx];
+                                    let is_selected = self.selected_mod_index == Some(idx);
+                                    let text = egui::RichText::new(format!("OK | {}", row.path))
+                                        .color(egui::Color32::from_rgb(120, 255, 140));
+                                    if ui.selectable_label(is_selected, text).clicked() {
+                                        self.selected_mod_index = Some(idx);
+                                    }
+                                }
+                            });
+
+                            if let Some(idx) = self.selected_mod_index {
+                                if let Some(row) = self.mod_entries.get(idx) {
+                                    let selected_sha = row.sha256.clone();
+                                    let selected_ckan = row.ckan_identifier.clone();
+                                    ui.colored_label(
+                                        egui::Color32::from_rgb(160, 220, 255),
+                                        format!("SHA256: {}", selected_sha),
+                                    );
+                                    if let Some(module_id) = selected_ckan {
+                                        if ui.button("Remove from CKAN").clicked() {
+                                            match self.resolve_and_validate() {
+                                                Ok(root) => {
+                                                    match self.remove_mod_from_ckan(&root, &module_id) {
+                                                        Ok(_) => {
+                                                            self.log(format!("Removed CKAN module: {module_id}"));
+                                                            if let Err(err) = self.refresh_mod_entries(&root) {
+                                                                self.log(format!("Refresh failed: {err}"));
+                                                            }
+                                                        }
+                                                        Err(err) => self.log(format!(
+                                                            "Failed to remove CKAN module '{module_id}': {err}"
+                                                        )),
+                                                    }
+                                                }
+                                                Err(err) => self.log(format!("Cannot remove mod: {err}")),
+                                            }
+                                        }
+                                    } else {
+                                        ui.colored_label(
+                                            egui::Color32::from_rgb(200, 170, 120),
+                                            "No CKAN mapping for selected DLL",
+                                        );
+                                    }
+                                }
+                            }
+                        }
                     });
             });
 
@@ -337,82 +411,17 @@ impl eframe::App for LauncherApp {
                 .fill(egui::Color32::from_rgb(25, 36, 52))
                 .inner_margin(8.0)
                 .show(ui, |ui| {
-                    ui.colored_label(egui::Color32::from_rgb(120, 200, 255), "Mod Compatibility");
-                    if self.connected_server.is_none() {
+                    ui.colored_label(egui::Color32::from_rgb(120, 200, 255), "Status Log");
+                    egui::ScrollArea::vertical().max_height(160.0).show(ui, |ui| {
+                        for entry in &self.logs {
+                            ui.label(entry);
+                        }
+                    });
+                    if self.logs.is_empty() {
                         ui.colored_label(
-                            egui::Color32::from_rgb(230, 200, 130),
-                            "Connect to a server to display good mods.",
+                            egui::Color32::from_rgb(200, 170, 120),
+                            "No log messages yet.",
                         );
-                    } else {
-                        let mismatch_count = self
-                            .mod_entries
-                            .iter()
-                            .filter(|m| m.status != ModStatus::Ok)
-                            .count();
-                        if mismatch_count > 0 {
-                            let warning = format!("WARNING: {mismatch_count} mismatch(es) detected");
-                            let button = egui::Button::new(warning)
-                                .fill(egui::Color32::from_rgb(245, 212, 66));
-                            if ui.add(button).clicked() {
-                                if let Some(idx) = self.first_warning_index() {
-                                    self.selected_mod_index = Some(idx);
-                                }
-                            }
-                        }
-
-                        let good_indices: Vec<usize> = self
-                            .mod_entries
-                            .iter()
-                            .enumerate()
-                            .filter_map(|(i, m)| if m.status == ModStatus::Ok { Some(i) } else { None })
-                            .collect();
-                        egui::ScrollArea::vertical().max_height(160.0).show(ui, |ui| {
-                            for idx in good_indices {
-                                let row = &self.mod_entries[idx];
-                                let is_selected = self.selected_mod_index == Some(idx);
-                                let text = egui::RichText::new(format!("OK | {}", row.path))
-                                    .color(egui::Color32::from_rgb(120, 255, 140));
-                                if ui.selectable_label(is_selected, text).clicked() {
-                                    self.selected_mod_index = Some(idx);
-                                }
-                            }
-                        });
-
-                        if let Some(idx) = self.selected_mod_index {
-                            if let Some(row) = self.mod_entries.get(idx) {
-                                let selected_sha = row.sha256.clone();
-                                let selected_ckan = row.ckan_identifier.clone();
-                                ui.colored_label(
-                                    egui::Color32::from_rgb(160, 220, 255),
-                                    format!("SHA256: {}", selected_sha),
-                                );
-                                if let Some(module_id) = selected_ckan {
-                                    if ui.button("Remove from CKAN").clicked() {
-                                        match self.resolve_and_validate() {
-                                            Ok(root) => {
-                                                match self.remove_mod_from_ckan(&root, &module_id) {
-                                                    Ok(_) => {
-                                                        self.log(format!("Removed CKAN module: {module_id}"));
-                                                        if let Err(err) = self.refresh_mod_entries(&root) {
-                                                            self.log(format!("Refresh failed: {err}"));
-                                                        }
-                                                    }
-                                                    Err(err) => self.log(format!(
-                                                        "Failed to remove CKAN module '{module_id}': {err}"
-                                                    )),
-                                                }
-                                            }
-                                            Err(err) => self.log(format!("Cannot remove mod: {err}")),
-                                        }
-                                    }
-                                } else {
-                                    ui.colored_label(
-                                        egui::Color32::from_rgb(200, 170, 120),
-                                        "No CKAN mapping for selected DLL",
-                                    );
-                                }
-                            }
-                        }
                     }
                 });
 
@@ -1009,7 +1018,7 @@ fn discover_live_servers(current_mod_version: &str) -> Vec<ServerEntry> {
         let list_port = port.saturating_add(1);
         let list_items = fetch_master_server_list(&host, list_port);
         for addr in list_items {
-            let version = infer_server_version(&addr);
+            let version = infer_server_version(&addr).or_else(|| Some("LMP".to_string()));
             let compatible = version
                 .as_deref()
                 .map(|v| v.eq_ignore_ascii_case(current_mod_version))
@@ -1027,6 +1036,9 @@ fn discover_live_servers(current_mod_version: &str) -> Vec<ServerEntry> {
     if discovered.is_empty() {
         let mut fallback = load_server_browser_entries();
         for server in &mut fallback {
+            if server.version.is_none() {
+                server.version = Some("LMP".to_string());
+            }
             server.compatible = server
                 .version
                 .as_deref()
