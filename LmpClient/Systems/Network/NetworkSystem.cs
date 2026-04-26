@@ -6,6 +6,7 @@ using LmpClient.Systems.Flag;
 using LmpClient.Systems.Handshake;
 using LmpClient.Systems.KerbalSys;
 using LmpClient.Systems.Lock;
+using LmpClient.Systems.Lobby;
 using LmpClient.Systems.PlayerColorSys;
 using LmpClient.Systems.PlayerConnection;
 using LmpClient.Systems.PersistentSync;
@@ -98,16 +99,34 @@ namespace LmpClient.Systems.Network
                     break;
                 case ClientState.Handshaked:
                     MainSystem.Singleton.Status = "Handshaking successful";
+                    LobbySystem.Singleton.Enabled = true;
+                    MainSystem.NetworkState = ClientState.SyncingLobby;
+                    LobbySystem.Singleton.StartLobbySync();
+                    _lastStateTime = LunaComputerTime.UtcNow;
+                    break;
+                case ClientState.SyncingLobby:
+                    MainSystem.Singleton.Status = "Syncing lobby";
+                    if (LobbySystem.Singleton.LobbySynced)
+                    {
+                        MainSystem.NetworkState = ClientState.LobbySynced;
+                        _lastStateTime = LunaComputerTime.UtcNow;
+                    }
+                    else if (ConnectionIsStuck(10000))
+                    {
+                        MainSystem.NetworkState = ClientState.Handshaked;
+                    }
+                    break;
+                case ClientState.LobbySynced:
+                    MainSystem.Singleton.Status = "Lobby synced";
                     SettingsSystem.Singleton.Enabled = true;
                     MainSystem.NetworkState = ClientState.SyncingSettings;
                     SettingsSystem.Singleton.MessageSender.SendSettingsRequest();
-
                     _lastStateTime = LunaComputerTime.UtcNow;
                     break;
                 case ClientState.SyncingSettings:
                     MainSystem.Singleton.Status = "Syncing settings";
                     if (ConnectionIsStuck())
-                        MainSystem.NetworkState = ClientState.Handshaked;
+                        MainSystem.NetworkState = ClientState.LobbySynced;
                     break;
                 case ClientState.SettingsSynced:
                     MainSystem.Singleton.Status = "Settings synced";

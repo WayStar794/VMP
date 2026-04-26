@@ -66,6 +66,15 @@ namespace Server.Server
                 return;
             }
 
+            //After authentication, clients must complete lobby sync before any gameplay messages.
+            if (client.Authenticated && !client.LobbyReady &&
+                message.MessageType != ClientMessageType.Handshake &&
+                message.MessageType != ClientMessageType.Mod)
+            {
+                MessageQueuer.SendConnectionEnd(client, $"You must complete lobby sync before sending a {message.MessageType} message");
+                return;
+            }
+
             //Handle the message
             try
             {

@@ -21,6 +21,8 @@ namespace Server.Client
         public string UniqueIdentifier { get; set; }
 
         public bool Authenticated { get; set; }
+        public bool LobbyReady { get; set; }
+        public string LobbyManifestHash { get; set; }
 
         public long BytesReceived { get; set; }
         public long BytesSent { get; set; }

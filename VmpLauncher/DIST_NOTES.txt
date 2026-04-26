@@ -1,0 +1,17 @@
+VMP Launcher distribution notes
+
+Binary:
+- releases\vmp-launcher.exe
+
+Behavior:
+- Native Windows GUI executable (no console window)
+- Not a batch script
+- Built with static CRT flags for improved portability across Windows systems
+
+Ship these alongside executable if needed:
+- profiles\ (optional, if you use launcher profile deployment)
+- README.md
+
+Build workflow:
+- Run .\build-standalone.ps1 from VmpLauncher\
+- Script compiles release and overwrites releases\vmp-launcher.exe each run

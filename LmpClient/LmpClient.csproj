@@ -589,6 +589,7 @@
     <Compile Include="Systems\Flag\FlagMessageHandler.cs" />
     <Compile Include="Systems\Flag\FlagStructures.cs" />
     <Compile Include="Systems\Lock\LockMessageHandler.cs" />
+    <Compile Include="Systems\Lobby\LobbySystem.cs" />
     <Compile Include="Systems\ModApi\ModApiMessageHandler.cs" />
     <Compile Include="Systems\Mod\ModFileHandler.cs" />
     <Compile Include="Systems\Scenario\ScenarioStructures.cs" />

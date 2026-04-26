@@ -73,6 +73,8 @@ namespace Server.System
                 client.PlayerName = data.PlayerName;
                 client.UniqueIdentifier = data.UniqueIdentifier;
                 client.Authenticated = true;
+                client.LobbyReady = false;
+                client.LobbyManifestHash = null;
 
                 LmpPluginHandler.FireOnClientAuthenticated(client);
 
